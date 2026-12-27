@@ -13813,6 +13813,161 @@ class AppLocalizations {
   String get infoRules {
     return Intl.message('Rules', name: 'infoRules', desc: '', args: []);
   }
+
+  /// `Bandwidth`
+  String get bandwidth {
+    return Intl.message('Bandwidth', name: 'bandwidth', desc: '', args: []);
+  }
+
+  /// `Batch Speed Test`
+  String get batchSpeedTest {
+    return Intl.message(
+      'Batch Speed Test',
+      name: 'batchSpeedTest',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Tested {done}/{total} · OK {ok}`
+  String batchSpeedTestSummary(Object done, Object total, Object ok) {
+    return Intl.message(
+      'Tested $done/$total · OK $ok',
+      name: 'batchSpeedTestSummary',
+      desc: '',
+      args: [done, total, ok],
+    );
+  }
+
+  /// `Skip failed delay`
+  String get batchSpeedTestSkipTimeout {
+    return Intl.message(
+      'Skip failed delay',
+      name: 'batchSpeedTestSkipTimeout',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Download only`
+  String get batchSpeedTestDownloadOnly {
+    return Intl.message(
+      'Download only',
+      name: 'batchSpeedTestDownloadOnly',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Quick latency`
+  String get batchSpeedTestQuickLatency {
+    return Intl.message(
+      'Quick latency',
+      name: 'batchSpeedTestQuickLatency',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Sort by bandwidth`
+  String get batchSpeedTestAutoSort {
+    return Intl.message(
+      'Sort by bandwidth',
+      name: 'batchSpeedTestAutoSort',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Sorted by bandwidth`
+  String get batchSpeedTestSortedTip {
+    return Intl.message(
+      'Sorted by bandwidth',
+      name: 'batchSpeedTestSortedTip',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Sort by bandwidth`
+  String get batchSpeedTestApplySort {
+    return Intl.message(
+      'Sort by bandwidth',
+      name: 'batchSpeedTestApplySort',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No testable nodes`
+  String get batchSpeedTestNoNodes {
+    return Intl.message(
+      'No testable nodes',
+      name: 'batchSpeedTestNoNodes',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Start proxy core before batch speed testing`
+  String get batchSpeedTestCoreRequired {
+    return Intl.message(
+      'Start proxy core before batch speed testing',
+      name: 'batchSpeedTestCoreRequired',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Using mobile data. Batch testing may consume significant data. Continue?`
+  String get batchSpeedTestMobileDataTip {
+    return Intl.message(
+      'Using mobile data. Batch testing may consume significant data. Continue?',
+      name: 'batchSpeedTestMobileDataTip',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Used {size}`
+  String batchSpeedTestTraffic(Object size) {
+    return Intl.message(
+      'Used $size',
+      name: 'batchSpeedTestTraffic',
+      desc: '',
+      args: [size],
+    );
+  }
+
+  /// `Switched to {name}`
+  String batchSpeedTestSwitched(Object name) {
+    return Intl.message(
+      'Switched to $name',
+      name: 'batchSpeedTestSwitched',
+      desc: '',
+      args: [name],
+    );
+  }
+
+  /// `Skipped`
+  String get batchSpeedTestSkipped {
+    return Intl.message(
+      'Skipped',
+      name: 'batchSpeedTestSkipped',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear results`
+  String get batchSpeedTestClear {
+    return Intl.message(
+      'Clear results',
+      name: 'batchSpeedTestClear',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

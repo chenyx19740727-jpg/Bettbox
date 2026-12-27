@@ -113,6 +113,9 @@ type SpeedTestParams struct {
 	Protocol     string              `json:"protocol"`
 	Streams      int                 `json:"streams"`
 	UseSystemDns bool                `json:"use-system-dns"`
+	DownloadOnly bool                `json:"download-only"`
+	LatencyCount int                 `json:"latency-count"`
+	SkipExitIP   bool                `json:"skip-exit-ip"`
 	Server       *speedtestNetServer `json:"server"`
 }
 
@@ -550,10 +553,12 @@ func (t *speedTester) resolveTarget(ctx context.Context) (*speedTestTarget, erro
 			state.Server = target.server
 		}
 	})
-	if ip := t.fetchExitIP(ctx, target); ip != "" {
-		t.update(func(state *SpeedTestState) {
-			state.ExitIp = ip
-		})
+	if !t.params.SkipExitIP {
+		if ip := t.fetchExitIP(ctx, target); ip != "" {
+			t.update(func(state *SpeedTestState) {
+				state.ExitIp = ip
+			})
+		}
 	}
 	return target, err
 }
@@ -604,23 +609,31 @@ func (t *speedTester) execute(ctx context.Context) error {
 		})
 	}
 
-	t.setPhase(speedTestPhaseLatency)
-	samples := t.measureLatency(ctx, target, speedTestLatencyCount, func(done int) {
-		t.update(func(state *SpeedTestState) {
-			state.Progress = float64(done) / speedTestLatencyCount
+	latencyCount := t.params.LatencyCount
+	if latencyCount == 0 {
+		latencyCount = speedTestLatencyCount
+	} else if latencyCount > speedTestLatencyCount {
+		latencyCount = speedTestLatencyCount
+	}
+	if latencyCount > 0 {
+		t.setPhase(speedTestPhaseLatency)
+		samples := t.measureLatency(ctx, target, latencyCount, func(done int) {
+			t.update(func(state *SpeedTestState) {
+				state.Progress = float64(done) / float64(latencyCount)
+			})
 		})
-	})
-	if ctx.Err() != nil {
-		return ctx.Err()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if len(samples) == 0 {
+			return errSpeedTestBlocked
+		}
+		latency, jitter := latencyStats(samples)
+		t.update(func(state *SpeedTestState) {
+			state.Latency = latency
+			state.Jitter = jitter
+		})
 	}
-	if len(samples) == 0 {
-		return errSpeedTestBlocked
-	}
-	latency, jitter := latencyStats(samples)
-	t.update(func(state *SpeedTestState) {
-		state.Latency = latency
-		state.Jitter = jitter
-	})
 
 	t.setPhase(speedTestPhaseDownload)
 	download, downloadLoaded := t.measureLoad(ctx, target, t.downloadWorker(target.downloadURL))
@@ -633,7 +646,15 @@ func (t *speedTester) execute(ctx context.Context) error {
 	t.update(func(state *SpeedTestState) {
 		state.Download = download
 		state.DownloadLatency = median(downloadLoaded)
+		if t.params.DownloadOnly {
+			if value := median(downloadLoaded); value > 0 {
+				state.Rpm = int(60000 / value)
+			}
+		}
 	})
+	if t.params.DownloadOnly {
+		return nil
+	}
 
 	t.setPhase(speedTestPhaseUpload)
 	upload, uploadLoaded := t.measureLoad(ctx, target, t.uploadWorker(target.uploadURL))

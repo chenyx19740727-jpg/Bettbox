@@ -260,6 +260,14 @@ extension AppControllerProxies on AppController {
         return proxies;
       }
     }
+    if (sortType == ProxiesSortType.bandwidth) {
+      final bandwidthMap = _ref.read(batchSpeedResultsProvider);
+      return sortProxies(
+        proxies,
+        sortType,
+        bandwidthOf: (proxyName) => bandwidthMap[proxyName],
+      );
+    }
     if (sortType != ProxiesSortType.delay) {
       return sortProxies(proxies, sortType);
     }

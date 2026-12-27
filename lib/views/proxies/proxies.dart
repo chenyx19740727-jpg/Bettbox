@@ -11,6 +11,7 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:bett_box/pages/speed_test.dart';
 import '../profiles/managed_options.dart' show showManagedOptions;
 import '../profiles/script_options.dart'
     show showGroupSwitchOptions, showScriptCustomOptions;
@@ -55,7 +56,12 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         !hasScriptCustom && ref.read(currentProfileIdProvider) != null;
     final hasCustom = hasScriptCustom || hasGroupCustom;
     return [
-      if (_isTab)
+      if (_isTab) ...[
+        IconButton(
+          onPressed: _openCurrentGroupBatchSpeedTest,
+          tooltip: appLocalizations.batchSpeedTest,
+          icon: const AppIcon(Icons.speed_rounded),
+        ),
         IconButton(
           onPressed: () {
             _proxiesTabKey.currentState?.scrollToGroupSelected();
@@ -63,6 +69,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           tooltip: appLocalizations.locate,
           icon: const AppIcon(Icons.adjust, weight: 1),
         ),
+      ],
       if (hasCustom)
         IconButton(
           onPressed: _handleCustomOptions,
@@ -126,6 +133,16 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
                   },
                 );
               },
+            ),
+            PopupMenuItemData(
+              icon: Icons.speed_rounded,
+              label: appLocalizations.batchSpeedTest,
+              onPressed: _isTab
+                  ? _openCurrentGroupBatchSpeedTest
+                  : () => showBatchSpeedTestPicker(
+                      context,
+                      groups: ref.read(currentGroupsStateProvider).value,
+                    ),
             ),
             PopupMenuItemData(
               icon: Icons.monitor_heart_outlined,
@@ -217,6 +234,21 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   void _onSearch(String value) {
     ref.read(queryProvider.notifier).value = value;
+  }
+
+  void _openCurrentGroupBatchSpeedTest() {
+    final groups = ref.read(currentGroupsStateProvider).value;
+    final currentGroupName = globalState.appController.getCurrentGroupName();
+    final group = groups.getGroup(currentGroupName ?? '');
+    if (group == null) {
+      showBatchSpeedTestPicker(context, groups: groups);
+      return;
+    }
+    final nodes = collectBatchNodes(groups, (
+      scope: OutboundBatchScope.group,
+      name: group.name,
+    ));
+    showGroupBatchSpeedTest(context, groupName: group.name, nodes: nodes);
   }
 
   Future<void> _handleCustomOptions() async {

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:bett_box/pages/speed_test.dart';
 import 'card.dart';
 import 'common.dart';
 
@@ -618,6 +619,19 @@ class _GroupHeader extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(width: 3),
+                  PressScale(
+                    child: SizedBox.square(
+                      dimension: 36,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(context.resolveIcon(Icons.speed_rounded)),
+                        onPressed: () => _batchSpeedTest(context),
+                        tooltip: appLocalizations.batchSpeedTest,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 3),
                 ],
               ),
             PressScale(
@@ -673,5 +687,15 @@ class _GroupHeader extends ConsumerWidget {
       testUrl: targetGroup.testUrl,
       groupName: targetGroup.name,
     );
+  }
+
+  void _batchSpeedTest(BuildContext context) {
+    final currentGroups = globalState.appController.getCurrentGroups();
+    final targetGroup = currentGroups.getGroup(group.name) ?? group;
+    final nodes = collectBatchNodes(currentGroups, (
+      scope: OutboundBatchScope.group,
+      name: targetGroup.name,
+    ));
+    showGroupBatchSpeedTest(context, groupName: targetGroup.name, nodes: nodes);
   }
 }

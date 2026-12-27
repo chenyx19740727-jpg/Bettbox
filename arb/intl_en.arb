@@ -1598,5 +1598,21 @@
   "notification": "Notifications",
   "infoNodes": "Nodes",
   "infoGroups": "Groups",
-  "infoRules": "Rules"
+  "infoRules": "Rules",
+  "bandwidth": "Bandwidth",
+  "batchSpeedTest": "Batch Speed Test",
+  "batchSpeedTestSummary": "Tested {done}/{total} · OK {ok}",
+  "batchSpeedTestSkipTimeout": "Skip failed delay",
+  "batchSpeedTestDownloadOnly": "Download only",
+  "batchSpeedTestQuickLatency": "Quick latency",
+  "batchSpeedTestAutoSort": "Sort by bandwidth",
+  "batchSpeedTestSortedTip": "Sorted by bandwidth",
+  "batchSpeedTestApplySort": "Sort by bandwidth",
+  "batchSpeedTestNoNodes": "No testable nodes",
+  "batchSpeedTestCoreRequired": "Start proxy core before batch speed testing",
+  "batchSpeedTestMobileDataTip": "Using mobile data. Batch testing may consume significant data. Continue?",
+  "batchSpeedTestTraffic": "Used {size}",
+  "batchSpeedTestSwitched": "Switched to {name}",
+  "batchSpeedTestSkipped": "Skipped",
+  "batchSpeedTestClear": "Clear results"
 }

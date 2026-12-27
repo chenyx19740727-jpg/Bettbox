@@ -24,6 +24,7 @@ class ProxiesSetting extends StatelessWidget {
       ProxiesSortType.delay => Icons.network_ping,
       ProxiesSortType.name => Icons.sort_by_alpha,
       ProxiesSortType.stability => Icons.timeline,
+      ProxiesSortType.bandwidth => Icons.speed_rounded,
     };
   }
 
@@ -33,6 +34,7 @@ class ProxiesSetting extends StatelessWidget {
       ProxiesSortType.delay => appLocalizations.delay,
       ProxiesSortType.name => appLocalizations.name,
       ProxiesSortType.stability => appLocalizations.stability,
+      ProxiesSortType.bandwidth => appLocalizations.bandwidth,
     };
   }
 

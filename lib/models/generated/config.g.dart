@@ -587,6 +587,7 @@ const _$ProxiesSortTypeEnumMap = {
   ProxiesSortType.none: 'none',
   ProxiesSortType.delay: 'delay',
   ProxiesSortType.stability: 'stability',
+  ProxiesSortType.bandwidth: 'bandwidth',
   ProxiesSortType.name: 'name',
 };
 

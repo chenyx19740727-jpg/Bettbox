@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'app.dart';
+import 'bandwidth.dart';
 import 'config.dart';
 
 part 'generated/state.g.dart';
@@ -407,6 +408,10 @@ List<int> sortOrderByDelay(List<int> values) {
   return _sortOrder(values.length, (a, b) => values[a].compareTo(values[b]));
 }
 
+List<int> sortOrderByBandwidth(List<double> values) {
+  return _sortOrder(values.length, (a, b) => values[b].compareTo(values[a]));
+}
+
 List<String> _nameSortKeys(List<Proxy> proxies) {
   return [for (final proxy in proxies) utils.getPinyin(proxy.name)];
 }
@@ -420,16 +425,36 @@ List<int> _delaySortValues(
   ];
 }
 
+double _bandwidthSortValue(BatchSpeedResult? result) {
+  if (result == null) return -1;
+  if (result.ok) return result.download;
+  return -2;
+}
+
+List<double> _bandwidthSortValues(
+  List<Proxy> proxies,
+  BatchSpeedResult? Function(String proxyName)? bandwidthOf,
+) {
+  return [
+    for (final proxy in proxies)
+      _bandwidthSortValue(bandwidthOf?.call(proxy.name)),
+  ];
+}
+
 List<Proxy> sortProxies(
   List<Proxy> proxies,
   ProxiesSortType sortType, {
   int? Function(String proxyName)? delayOf,
+  BatchSpeedResult? Function(String proxyName)? bandwidthOf,
 }) {
   final order = switch (sortType) {
     ProxiesSortType.none || ProxiesSortType.stability => null,
     ProxiesSortType.name => sortOrderByName(_nameSortKeys(proxies)),
     ProxiesSortType.delay => sortOrderByDelay(
       _delaySortValues(proxies, delayOf),
+    ),
+    ProxiesSortType.bandwidth => sortOrderByBandwidth(
+      _bandwidthSortValues(proxies, bandwidthOf),
     ),
   };
   if (order == null) return proxies;
@@ -701,6 +726,7 @@ class SortedGroupProxies extends _$SortedGroupProxies {
     }
 
     int? Function(String proxyName)? delayOf;
+    BatchSpeedResult? Function(String proxyName)? bandwidthOf;
     if (sortType == ProxiesSortType.delay) {
       final lookup = createDelayLookup(
         groups: ref.read(groupsProvider),
@@ -714,23 +740,41 @@ class SortedGroupProxies extends _$SortedGroupProxies {
         ),
       );
       delayOf = (proxyName) => lookup(proxyName, group.testUrl);
+    } else if (sortType == ProxiesSortType.bandwidth) {
+      final bandwidthMap = ref.watch(batchSpeedResultsProvider);
+      bandwidthOf = (proxyName) => bandwidthMap[proxyName];
     }
     if (proxies.length < backgroundSortThreshold) {
-      return _lastSorted = sortProxies(proxies, sortType, delayOf: delayOf);
+      return _lastSorted = sortProxies(
+        proxies,
+        sortType,
+        delayOf: delayOf,
+        bandwidthOf: bandwidthOf,
+      );
     }
     final pending = _reuseOrder(
       _lastSorted ?? (query.isEmpty ? _orderCache[groupName] : null),
       proxies,
     );
     if (pending == null && query.isNotEmpty) {
-      return _lastSorted = sortProxies(proxies, sortType, delayOf: delayOf);
+      return _lastSorted = sortProxies(
+        proxies,
+        sortType,
+        delayOf: delayOf,
+        bandwidthOf: bandwidthOf,
+      );
     }
 
     var active = true;
     ref.onDispose(() => active = false);
-    final order = sortType == ProxiesSortType.name
-        ? compute(sortOrderByName, _nameSortKeys(proxies))
-        : compute(sortOrderByDelay, _delaySortValues(proxies, delayOf));
+    final order = switch (sortType) {
+      ProxiesSortType.name => compute(sortOrderByName, _nameSortKeys(proxies)),
+      ProxiesSortType.bandwidth => compute(
+        sortOrderByBandwidth,
+        _bandwidthSortValues(proxies, bandwidthOf),
+      ),
+      _ => compute(sortOrderByDelay, _delaySortValues(proxies, delayOf)),
+    };
     order.then(
       (order) {
         if (!active) return;
@@ -738,7 +782,14 @@ class SortedGroupProxies extends _$SortedGroupProxies {
       },
       onError: (Object _) {
         if (!active) return;
-        state = _remember(sortProxies(proxies, sortType, delayOf: delayOf));
+        state = _remember(
+          sortProxies(
+            proxies,
+            sortType,
+            delayOf: delayOf,
+            bandwidthOf: bandwidthOf,
+          ),
+        );
       },
     );
     return _lastSorted = pending;

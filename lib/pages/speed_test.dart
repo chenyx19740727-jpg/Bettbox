@@ -14,6 +14,7 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show Intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../views/proxies/card.dart' show ProxyDelayText, proxyIconProvider;
 import 'toolbox/common.dart';
@@ -25,6 +26,7 @@ part 'speed_test/chart.dart';
 part 'speed_test/settings.dart';
 part 'speed_test/outbound_picker.dart';
 part 'speed_test/history.dart';
+part 'speed_test/batch_sheet.dart';
 
 const _gaugeMarks = [0.0, 5.0, 10.0, 50.0, 100.0, 250.0, 500.0, 750.0, 1000.0];
 const _durations = [5, 10, 15, 20];
@@ -600,6 +602,13 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
           if (_testing) return;
           _updateSettings(_settings.copyWith(provider: provider));
         },
+      ),
+      IconButton(
+        tooltip: appLocalizations.batchSpeedTest,
+        onPressed: _testing || !isStart
+            ? null
+            : () => showBatchSpeedTestPicker(context, groups: groups),
+        icon: const AppIcon(Icons.playlist_play_rounded),
       ),
       IconButton(
         tooltip: appLocalizations.speedTestHistory,

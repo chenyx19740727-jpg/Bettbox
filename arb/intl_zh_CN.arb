@@ -1599,5 +1599,21 @@
   "notification": "通知",
   "infoNodes": "节点",
   "infoGroups": "代理组",
-  "infoRules": "规则"
+  "infoRules": "规则",
+  "bandwidth": "带宽",
+  "batchSpeedTest": "批量测速",
+  "batchSpeedTestSummary": "已测 {done}/{total} · 可用 {ok}",
+  "batchSpeedTestSkipTimeout": "跳过延迟失败",
+  "batchSpeedTestDownloadOnly": "仅测下载",
+  "batchSpeedTestQuickLatency": "精简延迟",
+  "batchSpeedTestAutoSort": "测完按带宽排序",
+  "batchSpeedTestSortedTip": "已按带宽排序",
+  "batchSpeedTestApplySort": "按带宽排序",
+  "batchSpeedTestNoNodes": "没有可测速的节点",
+  "batchSpeedTestCoreRequired": "请先启动代理核心后再批量测速",
+  "batchSpeedTestMobileDataTip": "当前正在使用移动数据，批量测速可能消耗大量流量，是否继续？",
+  "batchSpeedTestTraffic": "已用 {size}",
+  "batchSpeedTestSwitched": "已切换至 {name}",
+  "batchSpeedTestSkipped": "已跳过",
+  "batchSpeedTestClear": "清空结果"
 }

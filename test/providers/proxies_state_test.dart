@@ -52,6 +52,47 @@ void main() {
       final sorted = sortProxies(proxies, ProxiesSortType.name);
       expect(sorted.map((proxy) => proxy.name), ['a', 'b', 'c', 'd', 'e']);
     });
+
+    test('按带宽降序排序，未测速和失败节点排在最后且保持原有顺序', () {
+      final results = <String, BatchSpeedResult>{
+        'c': const BatchSpeedResult(download: 120e6, time: 1),
+        'a': const BatchSpeedResult(download: 0, time: 2, error: 'timeout'),
+        'b': const BatchSpeedResult(download: 250e6, time: 3),
+        'e': const BatchSpeedResult(download: 250e6, time: 4),
+      };
+      final sorted = sortProxies(
+        proxies,
+        ProxiesSortType.bandwidth,
+        bandwidthOf: (name) => results[name],
+      );
+      expect(sorted.map((proxy) => proxy.name), ['b', 'e', 'c', 'd', 'a']);
+    });
+  });
+
+  group('BatchSpeedResult', () {
+    test('formattedDownload 与 JSON 往返', () {
+      const fast = BatchSpeedResult(
+        download: 1_250_000_000,
+        latency: 32,
+        time: 100,
+      );
+      const mid = BatchSpeedResult(download: 88_400_000, time: 200);
+      const fail = BatchSpeedResult(download: 0, time: 300, error: 'blocked');
+
+      expect(fast.ok, isTrue);
+      expect(fast.formattedDownload, '1.25 Gbps');
+      expect(mid.formattedDownload, '88.4 Mbps');
+      expect(fail.ok, isFalse);
+
+      final decoded = BatchSpeedResult.fromJson(fast.toJson());
+      expect(decoded.download, fast.download);
+      expect(decoded.latency, fast.latency);
+      expect(decoded.time, fast.time);
+      expect(decoded.error, isEmpty);
+      expect(formatByteSize(512), '512 B');
+      expect(formatByteSize(2048), '2 KB');
+      expect(formatByteSize(5 * 1024 * 1024), '5.0 MB');
+    });
   });
 
   test('sortByChar 逐字符比较，较短的前缀排在前面', () {

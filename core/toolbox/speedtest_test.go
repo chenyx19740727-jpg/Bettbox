@@ -529,3 +529,101 @@ func TestSpeedTesterProbeFetchesExitInfo(t *testing.T) {
 		t.Fatalf("unreachable api must not fail the probe: %+v", state)
 	}
 }
+
+func TestSpeedTesterBatchOptions(t *testing.T) {
+	var exitHits, latencyHits, downloadHits, uploadHits int
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exitHits++
+		_, _ = w.Write([]byte("fl=1\nip=203.0.113.9\nloc=HK\n"))
+	}))
+	t.Cleanup(echo.Close)
+	oldURLs := speedTestExitIPURLs
+	speedTestExitIPURLs = []string{echo.URL}
+	t.Cleanup(func() { speedTestExitIPURLs = oldURLs })
+
+	chunk := make([]byte, 32*1024)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latency":
+			latencyHits++
+			w.WriteHeader(http.StatusOK)
+		case "/download":
+			downloadHits++
+			for range 16 {
+				if _, err := w.Write(chunk); err != nil {
+					return
+				}
+			}
+		case "/upload":
+			uploadHits++
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	// Skip exit IP, skip standalone latency phase, and download only.
+	tester := newSpeedTester(SpeedTestParams{
+		Provider:     "cloudflare",
+		Duration:     1,
+		Streams:      1,
+		DownloadOnly: true,
+		LatencyCount: -1,
+		SkipExitIP:   true,
+	}, true)
+	tester.prepare = func(ctx context.Context, _ *speedTester) (*speedTestTarget, error) {
+		return &speedTestTarget{
+			latencyURL:  server.URL + "/latency",
+			downloadURL: server.URL + "/download",
+			uploadURL:   server.URL + "/upload",
+			server:      &SpeedTestServer{Colo: "HKG"},
+		}, nil
+	}
+	var phases []string
+	tester.run(context.Background(), func(s SpeedTestState) {
+		phases = append(phases, s.Phase)
+	})
+	state := tester.snapshot()
+	if state.Error != "" || state.Phase != speedTestPhaseDone {
+		t.Fatalf("unexpected state: %+v", state)
+	}
+	if state.Download <= 0 || state.Upload != 0 {
+		t.Fatalf("expected download > 0 and upload == 0, got dl=%v ul=%v", state.Download, state.Upload)
+	}
+	if exitHits != 0 {
+		t.Fatalf("expected skip-exit-ip to avoid echo hits, got %d", exitHits)
+	}
+	if uploadHits != 0 {
+		t.Fatalf("expected download-only to avoid upload hits, got %d", uploadHits)
+	}
+	if downloadHits == 0 {
+		t.Fatal("expected download hits > 0")
+	}
+	for _, phase := range phases {
+		if phase == speedTestPhaseLatency || phase == speedTestPhaseUpload {
+			t.Fatalf("unexpected phase %q in batch skip mode", phase)
+		}
+	}
+
+	// Custom small LatencyCount = 2 should record latency without running 20 probes.
+	latencyHits = 0
+	uploadHits = 0
+	custom := newSpeedTester(SpeedTestParams{
+		Provider:     "cloudflare",
+		Duration:     1,
+		Streams:      1,
+		DownloadOnly: true,
+		LatencyCount: 2,
+		SkipExitIP:   true,
+	}, true)
+	custom.prepare = tester.prepare
+	custom.run(context.Background(), func(SpeedTestState) {})
+	customState := custom.snapshot()
+	if customState.Error != "" || customState.Latency <= 0 || customState.Upload != 0 || uploadHits != 0 {
+		t.Fatalf("unexpected custom latency state: %+v (uploadHits=%d)", customState, uploadHits)
+	}
+	if latencyHits == 0 || latencyHits > 10 {
+		t.Fatalf("expected small latency probe count (2 + loaded probes), got %d", latencyHits)
+	}
+}
+

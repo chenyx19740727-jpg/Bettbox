@@ -626,10 +626,17 @@ class ClashCore {
   Future<SpeedTestState?> startSpeedTest({
     required SpeedTestSettings settings,
     required String proxy,
+    bool downloadOnly = false,
+    int? latencyCount,
+    bool skipExitIp = false,
   }) async {
-    final value = await clashInterface.startSpeedTest(
-      json.encode(settings.toParams(proxy)),
-    );
+    final params = <String, Object?>{
+      ...settings.toParams(proxy),
+      if (downloadOnly) 'download-only': true,
+      'latency-count': ?latencyCount,
+      if (skipExitIp) 'skip-exit-ip': true,
+    };
+    final value = await clashInterface.startSpeedTest(json.encode(params));
     return _decodeSpeedTestState(value);
   }
 
