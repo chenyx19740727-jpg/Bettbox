@@ -1615,5 +1615,6 @@
   "batchSpeedTestTraffic": "已用 {size}",
   "batchSpeedTestSwitched": "已切換至 {name}",
   "batchSpeedTestSkipped": "已略過",
-  "batchSpeedTestClear": "清除結果"
+  "batchSpeedTestClear": "清除結果",
+  "batchSpeedTestRunningOther": "背景測速中：{subject} ({done}/{total})"
 }

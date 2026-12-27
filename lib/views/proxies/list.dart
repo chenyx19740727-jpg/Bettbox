@@ -619,17 +619,44 @@ class _GroupHeader extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(width: 3),
-                  PressScale(
-                    child: SizedBox.square(
-                      dimension: 36,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(context.resolveIcon(Icons.speed_rounded)),
-                        onPressed: () => _batchSpeedTest(context),
-                        tooltip: appLocalizations.batchSpeedTest,
-                      ),
-                    ),
+                  Consumer(
+                    builder: (_, ref, _) {
+                      final job = ref.watch(batchSpeedTestControllerProvider);
+                      final isTestingThisGroup =
+                          job.running && job.groupName == group.name;
+                      return PressScale(
+                        child: SizedBox.square(
+                          dimension: 36,
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            icon: isTestingThisGroup
+                                ? RepaintBoundary(
+                                    child: SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        value: job.progress,
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : Icon(
+                                    context.resolveIcon(Icons.speed_rounded),
+                                  ),
+                            onPressed: isTestingThisGroup
+                                ? () => showRunningBatchSpeedTest(context, job)
+                                : () => _batchSpeedTest(context),
+                            tooltip: isTestingThisGroup
+                                ? appLocalizations.batchSpeedTestRunningOther(
+                                    job.subject,
+                                    job.doneCount,
+                                    job.targetCount,
+                                  )
+                                : appLocalizations.batchSpeedTest,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(width: 3),
                 ],

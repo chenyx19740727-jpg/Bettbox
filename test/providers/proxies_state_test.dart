@@ -93,6 +93,35 @@ void main() {
       expect(formatByteSize(2048), '2 KB');
       expect(formatByteSize(5 * 1024 * 1024), '5.0 MB');
     });
+
+    test('BatchSpeedTestState 统计与匹配正确', () {
+      final state = BatchSpeedTestState(
+        running: true,
+        subject: '香港',
+        groupName: '香港',
+        totalBytes: 1024,
+        currentBytes: 512,
+        items: const [
+          BatchSpeedItem(
+            name: 'n1',
+            result: BatchSpeedResult(download: 100e6, time: 1),
+          ),
+          BatchSpeedItem(
+            name: 'n2',
+            result: BatchSpeedResult(download: 0, time: 2, error: 'timeout'),
+          ),
+          BatchSpeedItem(name: 'n3', skipped: true),
+          BatchSpeedItem(name: 'n4', testing: true),
+        ],
+      );
+      expect(state.targetCount, 3);
+      expect(state.doneCount, 2);
+      expect(state.okCount, 1);
+      expect(state.usedBytes, 1536);
+      expect(state.progress, closeTo(2 / 3, 1e-6));
+      expect(state.matches('香港', '香港'), isTrue);
+      expect(state.matches('日本', '日本'), isFalse);
+    });
   });
 
   test('sortByChar 逐字符比较，较短的前缀排在前面', () {

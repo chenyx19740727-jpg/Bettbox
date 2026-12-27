@@ -13968,6 +13968,16 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Testing in background: {subject} ({done}/{total})`
+  String batchSpeedTestRunningOther(Object subject, Object done, Object total) {
+    return Intl.message(
+      'Testing in background: $subject ($done/$total)',
+      name: 'batchSpeedTestRunningOther',
+      desc: '',
+      args: [subject, done, total],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

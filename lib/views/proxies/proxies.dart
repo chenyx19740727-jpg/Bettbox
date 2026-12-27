@@ -55,13 +55,24 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     final hasGroupCustom =
         !hasScriptCustom && ref.read(currentProfileIdProvider) != null;
     final hasCustom = hasScriptCustom || hasGroupCustom;
+    final batchRunning = ref.watch(
+      batchSpeedTestControllerProvider.select((state) => state.running),
+    );
     return [
-      if (_isTab) ...[
+      if (batchRunning)
+        BatchSpeedTestProgressButton(
+          onPressed: () => showRunningBatchSpeedTest(
+            context,
+            ref.read(batchSpeedTestControllerProvider),
+          ),
+        )
+      else if (_isTab)
         IconButton(
           onPressed: _openCurrentGroupBatchSpeedTest,
           tooltip: appLocalizations.batchSpeedTest,
           icon: const AppIcon(Icons.speed_rounded),
         ),
+      if (_isTab)
         IconButton(
           onPressed: () {
             _proxiesTabKey.currentState?.scrollToGroupSelected();
@@ -69,7 +80,6 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           tooltip: appLocalizations.locate,
           icon: const AppIcon(Icons.adjust, weight: 1),
         ),
-      ],
       if (hasCustom)
         IconButton(
           onPressed: _handleCustomOptions,
@@ -137,12 +147,17 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
             PopupMenuItemData(
               icon: Icons.speed_rounded,
               label: appLocalizations.batchSpeedTest,
-              onPressed: _isTab
-                  ? _openCurrentGroupBatchSpeedTest
-                  : () => showBatchSpeedTestPicker(
+              onPressed: batchRunning
+                  ? () => showRunningBatchSpeedTest(
                       context,
-                      groups: ref.read(currentGroupsStateProvider).value,
-                    ),
+                      ref.read(batchSpeedTestControllerProvider),
+                    )
+                  : (_isTab
+                        ? _openCurrentGroupBatchSpeedTest
+                        : () => showBatchSpeedTestPicker(
+                            context,
+                            groups: ref.read(currentGroupsStateProvider).value,
+                          )),
             ),
             PopupMenuItemData(
               icon: Icons.monitor_heart_outlined,

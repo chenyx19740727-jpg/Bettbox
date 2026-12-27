@@ -1614,5 +1614,6 @@
   "batchSpeedTestTraffic": "Used {size}",
   "batchSpeedTestSwitched": "Switched to {name}",
   "batchSpeedTestSkipped": "Skipped",
-  "batchSpeedTestClear": "Clear results"
+  "batchSpeedTestClear": "Clear results",
+  "batchSpeedTestRunningOther": "Testing in background: {subject} ({done}/{total})"
 }

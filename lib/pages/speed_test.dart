@@ -14,7 +14,6 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show Intl;
 import 'package:material_ui/material_ui.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../views/proxies/card.dart' show ProxyDelayText, proxyIconProvider;
 import 'toolbox/common.dart';
@@ -373,7 +372,7 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
   }
 
   Future<void> _runProbe() async {
-    if (_testing) return;
+    if (_testing || ref.read(batchSpeedTestControllerProvider).running) return;
     final serial = ++_probeSerial;
     setState(() {
       _probing = true;
@@ -450,6 +449,17 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
 
   Future<void> _start() async {
     if (_testing || _introRunning) return;
+    final batchJob = ref.read(batchSpeedTestControllerProvider);
+    if (batchJob.running) {
+      globalState.showNotifier(
+        appLocalizations.batchSpeedTestRunningOther(
+          batchJob.subject,
+          batchJob.doneCount,
+          batchJob.targetCount,
+        ),
+      );
+      return;
+    }
     if (await utils.isCellularNetwork()) {
       final res = await globalState.showMessage(
         message: TextSpan(text: appLocalizations.speedTestMobileDataTip),
@@ -603,13 +613,23 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
           _updateSettings(_settings.copyWith(provider: provider));
         },
       ),
-      IconButton(
-        tooltip: appLocalizations.batchSpeedTest,
-        onPressed: _testing || !isStart
-            ? null
-            : () => showBatchSpeedTestPicker(context, groups: groups),
-        icon: const AppIcon(Icons.playlist_play_rounded),
-      ),
+      if (ref.watch(
+        batchSpeedTestControllerProvider.select((state) => state.running),
+      ))
+        BatchSpeedTestProgressButton(
+          onPressed: () => showRunningBatchSpeedTest(
+            context,
+            ref.read(batchSpeedTestControllerProvider),
+          ),
+        )
+      else
+        IconButton(
+          tooltip: appLocalizations.batchSpeedTest,
+          onPressed: _testing || !isStart
+              ? null
+              : () => showBatchSpeedTestPicker(context, groups: groups),
+          icon: const AppIcon(Icons.playlist_play_rounded),
+        ),
       IconButton(
         tooltip: appLocalizations.speedTestHistory,
         onPressed: _openHistory,

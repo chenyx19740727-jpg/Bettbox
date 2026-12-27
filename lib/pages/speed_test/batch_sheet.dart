@@ -20,6 +20,23 @@ Future<void> showGroupBatchSpeedTest(
   );
 }
 
+Future<void> showRunningBatchSpeedTest(
+  BuildContext context,
+  BatchSpeedTestState job,
+) {
+  return showSheet<void>(
+    context: context,
+    props: const SheetProps(initialFraction: 0.88, maxWidth: 480),
+    builder: (_, type) => BatchSpeedTestSheet(
+      type: type,
+      title: appLocalizations.batchSpeedTest,
+      subject: job.subject,
+      groupName: job.groupName,
+      nodes: job.nodes,
+    ),
+  );
+}
+
 Future<void> showBatchSpeedTestPicker(
   BuildContext context, {
   required List<Group> groups,
@@ -56,38 +73,67 @@ Future<void> showBatchSpeedTestPicker(
   );
 }
 
-class _BatchSpeedItem {
-  final String name;
-  final int? cachedDelay;
-  final BatchSpeedResult? result;
-  final bool testing;
-  final bool skipped;
+class BatchSpeedTestProgressButton extends ConsumerWidget {
+  final VoidCallback onPressed;
 
-  const _BatchSpeedItem({
-    required this.name,
-    this.cachedDelay,
-    this.result,
-    this.testing = false,
-    this.skipped = false,
+  const BatchSpeedTestProgressButton({
+    super.key,
+    required this.onPressed,
   });
 
-  _BatchSpeedItem copyWith({
-    int? cachedDelay,
-    BatchSpeedResult? result,
-    bool? testing,
-    bool? skipped,
-  }) => _BatchSpeedItem(
-    name: name,
-    cachedDelay: cachedDelay ?? this.cachedDelay,
-    result: result ?? this.result,
-    testing: testing ?? this.testing,
-    skipped: skipped ?? this.skipped,
-  );
-
-  _BatchSpeedItem reset() => _BatchSpeedItem(
-    name: name,
-    cachedDelay: cachedDelay,
-  );
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final job = ref.watch(batchSpeedTestControllerProvider);
+    final colorScheme = context.colorScheme;
+    final done = job.doneCount;
+    final total = job.targetCount;
+    final label = total > 0 ? '$done/$total' : '...';
+    return Tooltip(
+      message: appLocalizations.batchSpeedTestRunningOther(
+        job.subject,
+        done,
+        total,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Material(
+          color: colorScheme.primaryContainer,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      value: job.progress,
+                      strokeWidth: 2,
+                      color: colorScheme.onPrimaryContainer,
+                      backgroundColor: colorScheme.onPrimaryContainer
+                          .withValues(alpha: 0.2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: context.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class BatchSpeedTestSheet extends ConsumerStatefulWidget {
@@ -111,42 +157,10 @@ class BatchSpeedTestSheet extends ConsumerStatefulWidget {
       _BatchSpeedTestSheetState();
 }
 
-class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
-    with AppMessageListener {
-  SpeedTestSettings _settings = const SpeedTestSettings();
-  List<_BatchSpeedItem> _items = const [];
-  int _duration = 5;
-  bool _downloadOnly = true;
-  bool _skipFailedDelay = true;
-  bool _quickLatency = true;
-  bool _autoSort = true;
-  bool _running = false;
-  bool _stoppedEarly = false;
-  int _serial = 0;
-  int _activeIndex = -1;
-  int _totalBytes = 0;
-  int _currentBytes = 0;
-  SpeedTestState? _liveState;
-
-  @override
-  void initState() {
-    super.initState();
-    clashMessage.addListener(this);
-    _initItems();
-    _loadSettings();
-  }
-
-  @override
-  void dispose() {
-    clashMessage.removeListener(this);
-    if (_running) {
-      _serial++;
-      clashCore.cancelSpeedTest();
-    }
-    super.dispose();
-  }
-
-  void _initItems() {
+class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
+  List<BatchSpeedItem> _initialItems([
+    Map<String, BatchSpeedResult>? preloaded,
+  ]) {
     final groups = ref.read(groupsProvider);
     final group = widget.groupName != null
         ? groups.getGroup(widget.groupName!)
@@ -158,10 +172,12 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
       defaultTestUrl: ref.read(appSettingProvider).testUrl,
       overrideTestUrl: ref.read(appSettingProvider).overrideTestUrl,
     );
-    final existing = ref.read(batchSpeedResultsProvider);
-    _items = [
+    final existing =
+        preloaded ??
+        ref.read<Map<String, BatchSpeedResult>>(batchSpeedResultsProvider);
+    return [
       for (final name in widget.nodes)
-        _BatchSpeedItem(
+        BatchSpeedItem(
           name: name,
           cachedDelay: delayLookup(name, group?.testUrl),
           result: existing[name],
@@ -169,58 +185,9 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
     ];
   }
 
-  Future<void> _loadSettings() async {
-    final data = await speedTestStore.load();
-    if (!mounted) return;
-    setState(() {
-      _settings = data.settings.normalized;
-    });
-  }
-
-  @override
-  void onSpeedTest(SpeedTestState state) {
-    if (!_running || !mounted || _activeIndex < 0) return;
-    setState(() {
-      _liveState = state;
-      if (state.bytes > _currentBytes) {
-        _currentBytes = state.bytes;
-      }
-    });
-  }
-
-  Future<void> _stop() async {
-    if (!_running) return;
-    _serial++;
-    setState(() {
-      _running = false;
-      _stoppedEarly = true;
-      _activeIndex = -1;
-      _liveState = null;
-      _totalBytes += _currentBytes;
-      _currentBytes = 0;
-      _items = [
-        for (final item in _items)
-          item.testing ? item.copyWith(testing: false) : item,
-      ];
-    });
-    await clashCore.cancelSpeedTest();
-    await ref.read(batchSpeedResultsProvider.notifier).persist();
-  }
-
-  void _applyBandwidthSort({bool notify = true}) {
-    ref
-        .read(proxiesStyleSettingProvider.notifier)
-        .updateState(
-          (state) => state.copyWith(sortType: ProxiesSortType.bandwidth),
-        );
-    globalState.appController.addSortNum();
-    if (notify) {
-      globalState.showNotifier(appLocalizations.batchSpeedTestSortedTip);
-    }
-  }
-
   Future<void> _start() async {
-    if (_running || _items.isEmpty) return;
+    final job = ref.read(batchSpeedTestControllerProvider);
+    if (job.running || widget.nodes.isEmpty) return;
     if (ref.read(runTimeProvider) == null) {
       globalState.showNotifier(appLocalizations.batchSpeedTestCoreRequired);
       return;
@@ -232,125 +199,19 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
       );
       if (confirmed != true || !mounted) return;
     }
-
-    final serial = ++_serial;
-    final runSettings = _settings.copyWith(duration: _duration);
-    final freshItems = [
-      for (final item in _items)
-        _skipFailedDelay && (item.cachedDelay != null && item.cachedDelay! < 0)
-            ? item.reset().copyWith(skipped: true)
-            : item.reset(),
-    ];
-
-    setState(() {
-      _running = true;
-      _stoppedEarly = false;
-      _activeIndex = -1;
-      _liveState = null;
-      _totalBytes = 0;
-      _currentBytes = 0;
-      _items = freshItems;
-    });
-
-    final hadWakelock = ref.read(wakelockStateProvider);
-    if (!hadWakelock) {
-      try {
-        await WakelockPlus.enable();
-      } catch (_) {}
-    }
-
-    final notifier = ref.read(batchSpeedResultsProvider.notifier);
-    final batchResults = <String, BatchSpeedResult>{};
-    var okCount = 0;
-
-    try {
-      for (var i = 0; i < _items.length; i++) {
-        if (!mounted || serial != _serial) break;
-        final item = _items[i];
-        if (item.skipped) continue;
-
-        final hasDelay = item.cachedDelay != null && item.cachedDelay! > 0;
-        final latencyCount = _quickLatency ? (hasDelay ? -1 : 2) : null;
-
-        setState(() {
-          _activeIndex = i;
-          _currentBytes = 0;
-          _liveState = SpeedTestState(provider: runSettings.provider);
-          _items = [..._items]..[i] = item.copyWith(testing: true);
-        });
-
-        SpeedTestState? state;
-        try {
-          state = await clashCore.startSpeedTest(
-            settings: runSettings,
-            proxy: item.name,
-            downloadOnly: _downloadOnly,
-            latencyCount: latencyCount,
-            skipExitIp: true,
-          );
-        } catch (_) {
-          state = null;
-        }
-
-        if (!mounted || serial != _serial) break;
-
-        final error = state == null ? 'unavailable' : state.error;
-        if (error == 'cancelled') {
-          setState(() {
-            _items = [..._items]..[i] = item.copyWith(testing: false);
-          });
-          break;
-        }
-
-        final usedBytes = max(state?.bytes ?? 0, _currentBytes);
-        final measuredLatency = (state?.latency ?? 0) > 0
-            ? state!.latency
-            : (hasDelay ? item.cachedDelay!.toDouble() : 0.0);
-        final result = BatchSpeedResult(
-          download: error.isEmpty ? (state?.download ?? 0) : 0,
-          upload: error.isEmpty && !_downloadOnly ? (state?.upload ?? 0) : 0,
-          latency: measuredLatency,
-          time: DateTime.now().millisecondsSinceEpoch,
-          error: error,
-        );
-        if (result.ok) okCount++;
-        batchResults[item.name] = result;
-        notifier.setResult(item.name, result);
-
-        setState(() {
-          _totalBytes += usedBytes;
-          _currentBytes = 0;
-          _liveState = null;
-          _activeIndex = -1;
-          _items = [..._items]
-            ..[i] = item.copyWith(testing: false, result: result);
-        });
-      }
-    } finally {
-      if (!hadWakelock) {
-        try {
-          await WakelockPlus.disable();
-        } catch (_) {}
-      }
-    }
-
-    if (batchResults.isNotEmpty) {
-      await notifier.persist();
-    }
-    if (!mounted || serial != _serial) return;
-
-    setState(() {
-      _running = false;
-      _activeIndex = -1;
-      _liveState = null;
-    });
-
-    if (_autoSort && okCount > 0) {
-      _applyBandwidthSort(notify: true);
-    }
+    final items = _initialItems();
+    unawaited(
+      ref
+          .read(batchSpeedTestControllerProvider.notifier)
+          .start(
+            subject: widget.subject,
+            groupName: widget.groupName,
+            items: items,
+          ),
+    );
   }
 
-  int _rank(_BatchSpeedItem item) {
+  int _rank(BatchSpeedItem item) {
     if (item.result?.ok ?? false) return 0;
     if (item.testing) return 1;
     if (item.result == null && !item.skipped) return 2;
@@ -383,8 +244,13 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
     globalState.showNotifier(appLocalizations.batchSpeedTestSwitched(name));
   }
 
-  Widget _buildControls(BuildContext context) {
+  Widget _buildControls(
+    BuildContext context,
+    BatchSpeedTestState job,
+    bool runningAny,
+  ) {
     final colorScheme = context.colorScheme;
+    final controller = ref.read(batchSpeedTestControllerProvider.notifier);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
@@ -406,11 +272,11 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       label: Text('${sec}s'),
-                      selected: _duration == sec,
+                      selected: job.duration == sec,
                       visualDensity: VisualDensity.compact,
-                      onSelected: _running
+                      onSelected: runningAny
                           ? null
-                          : (_) => setState(() => _duration = sec),
+                          : (_) => controller.setOptions(duration: sec),
                     ),
                   ),
               ],
@@ -423,35 +289,35 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
             children: [
               FilterChip(
                 label: Text(appLocalizations.batchSpeedTestDownloadOnly),
-                selected: _downloadOnly,
+                selected: job.downloadOnly,
                 visualDensity: VisualDensity.compact,
-                onSelected: _running
+                onSelected: runningAny
                     ? null
-                    : (v) => setState(() => _downloadOnly = v),
+                    : (v) => controller.setOptions(downloadOnly: v),
               ),
               FilterChip(
                 label: Text(appLocalizations.batchSpeedTestSkipTimeout),
-                selected: _skipFailedDelay,
+                selected: job.skipFailedDelay,
                 visualDensity: VisualDensity.compact,
-                onSelected: _running
+                onSelected: runningAny
                     ? null
-                    : (v) => setState(() => _skipFailedDelay = v),
+                    : (v) => controller.setOptions(skipFailedDelay: v),
               ),
               FilterChip(
                 label: Text(appLocalizations.batchSpeedTestQuickLatency),
-                selected: _quickLatency,
+                selected: job.quickLatency,
                 visualDensity: VisualDensity.compact,
-                onSelected: _running
+                onSelected: runningAny
                     ? null
-                    : (v) => setState(() => _quickLatency = v),
+                    : (v) => controller.setOptions(quickLatency: v),
               ),
               FilterChip(
                 label: Text(appLocalizations.batchSpeedTestAutoSort),
-                selected: _autoSort,
+                selected: job.autoSort,
                 visualDensity: VisualDensity.compact,
-                onSelected: _running
+                onSelected: runningAny
                     ? null
-                    : (v) => setState(() => _autoSort = v),
+                    : (v) => controller.setOptions(autoSort: v),
               ),
             ],
           ),
@@ -466,16 +332,26 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
     final coreRunning = ref.watch(
       runTimeProvider.select((state) => state != null),
     );
+    final job = ref.watch(batchSpeedTestControllerProvider);
+    final controller = ref.read(batchSpeedTestControllerProvider.notifier);
+    final matchesJob = job.matches(widget.groupName, widget.subject);
+    final runningThis = job.running && matchesJob;
+    final runningOther = job.running && !matchesJob;
+
+    final items = matchesJob && job.items.isNotEmpty
+        ? job.items
+        : _initialItems(ref.watch(batchSpeedResultsProvider));
     final selectedName = widget.groupName != null
         ? (ref.watch(getSelectedProxyNameProvider(widget.groupName!)) ?? '')
         : '';
 
-    final targets = _items.where((item) => !item.skipped).toList();
+    final targets = items.where((item) => !item.skipped).toList();
     final doneCount = targets.where((item) => item.result != null).length;
     final okCount = targets.where((item) => item.result?.ok ?? false).length;
-    final usedBytes = _totalBytes + _currentBytes;
+    final usedBytes = matchesJob ? job.usedBytes : 0;
+    final stoppedEarly = matchesJob && job.stoppedEarly;
 
-    final sorted = [..._items]
+    final sorted = [...items]
       ..sort((a, b) {
         final rankCmp = _rank(a).compareTo(_rank(b));
         if (rankCmp != 0) return rankCmp;
@@ -491,25 +367,16 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
       type: widget.type,
       title: widget.title,
       actions: [
-        if (!_running && okCount > 0)
+        if (!job.running && okCount > 0)
           IconButton(
             tooltip: appLocalizations.batchSpeedTestApplySort,
-            onPressed: () => _applyBandwidthSort(notify: true),
+            onPressed: () => controller.applyBandwidthSort(notify: true),
             icon: const AppIcon(Icons.sort_rounded),
           ),
-        if (!_running && _items.any((item) => item.result != null))
+        if (!job.running && items.any((item) => item.result != null))
           IconButton(
             tooltip: appLocalizations.batchSpeedTestClear,
-            onPressed: () async {
-              await ref.read(batchSpeedResultsProvider.notifier).clear();
-              if (!mounted) return;
-              setState(() {
-                _items = [for (final item in _items) item.reset()];
-                _totalBytes = 0;
-                _currentBytes = 0;
-                _stoppedEarly = false;
-              });
-            },
+            onPressed: controller.clearResults,
             icon: const AppIcon(Icons.delete_outline_rounded),
           ),
       ],
@@ -553,15 +420,19 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
-                  onPressed: _running
-                      ? _stop
-                      : (coreRunning && _items.isNotEmpty ? _start : null),
+                  onPressed: runningThis
+                      ? controller.stop
+                      : (!runningOther && coreRunning && items.isNotEmpty
+                            ? _start
+                            : null),
                   icon: AppIcon(
-                    _running ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                    runningThis
+                        ? Icons.stop_rounded
+                        : Icons.play_arrow_rounded,
                     size: 18,
                   ),
                   label: Text(
-                    _running
+                    runningThis
                         ? appLocalizations.stop
                         : (doneCount > 0
                               ? appLocalizations.speedTestAgain
@@ -571,7 +442,31 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
               ],
             ),
           ),
-          _buildControls(context),
+          _buildControls(context, job, job.running),
+          if (runningOther)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ToolNote(
+                      icon: Icons.info_outline_rounded,
+                      text: appLocalizations.batchSpeedTestRunningOther(
+                        job.subject,
+                        job.doneCount,
+                        job.targetCount,
+                      ),
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: controller.stop,
+                    child: Text(appLocalizations.stop),
+                  ),
+                ],
+              ),
+            ),
           if (!coreRunning)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -581,19 +476,19 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
                 color: colorScheme.error,
               ),
             ),
-          if (_stoppedEarly && !_running && okCount > 0)
+          if (stoppedEarly && !runningThis && okCount > 0)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  onPressed: () => _applyBandwidthSort(notify: true),
+                  onPressed: () => controller.applyBandwidthSort(notify: true),
                   icon: const AppIcon(Icons.sort_rounded, size: 18),
                   label: Text(appLocalizations.batchSpeedTestApplySort),
                 ),
               ),
             ),
-          if (_running)
+          if (runningThis)
             LinearProgressIndicator(
               minHeight: 2,
               value: targets.isEmpty ? null : doneCount / targets.length,
@@ -601,7 +496,7 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
           else
             const SizedBox(height: 2),
           Expanded(
-            child: _items.isEmpty
+            child: items.isEmpty
                 ? Center(
                     child: Text(
                       appLocalizations.batchSpeedTestNoNodes,
@@ -625,14 +520,14 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet>
                       final rank = isOk ? ++okRank : null;
                       final isSelected =
                           selectedName.isNotEmpty && selectedName == item.name;
-                      final latencyMs =
-                          (result?.latency ?? 0) > 0
-                              ? result!.latency.round()
-                              : (item.cachedDelay != null &&
-                                        item.cachedDelay! > 0
-                                    ? item.cachedDelay
-                                    : null);
-                      final live = item.testing ? _liveState : null;
+                      final latencyMs = (result?.latency ?? 0) > 0
+                          ? result!.latency.round()
+                          : (item.cachedDelay != null && item.cachedDelay! > 0
+                                ? item.cachedDelay
+                                : null);
+                      final live = runningThis && item.testing
+                          ? job.liveState
+                          : null;
                       final liveText = live == null
                           ? ''
                           : switch (live.phase) {
