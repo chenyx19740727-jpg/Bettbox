@@ -1,7 +1,5 @@
 part of '../speed_test.dart';
 
-const _batchDurations = [3, 5, 8, 10];
-
 Future<void> showGroupBatchSpeedTest(
   BuildContext context, {
   required String groupName,
@@ -37,9 +35,52 @@ Future<void> showRunningBatchSpeedTest(
   );
 }
 
+const _speedTestGroupTypes = {
+  'selector',
+  'urltest',
+  'fallback',
+  'loadbalance',
+  'relay',
+};
+
+List<String> collectSpeedTestNodes(
+  List<Group> groups,
+  OutboundBatchTarget target, {
+  List<Group> allGroups = const [],
+}) {
+  final knownGroups = <String>{
+    for (final group in groups) group.name,
+    for (final group in allGroups) group.name,
+  };
+  bool isLeafNode(Proxy proxy) =>
+      !knownGroups.contains(proxy.name) &&
+      !_speedTestGroupTypes.contains(proxy.type.toLowerCase()) &&
+      !outboundBatchExcludedTypes.contains(proxy.type);
+
+  if (target.scope == OutboundBatchScope.node) {
+    return [target.name];
+  }
+  if (target.scope == OutboundBatchScope.group) {
+    final group =
+        groups.getGroup(target.name) ?? allGroups.getGroup(target.name);
+    if (group == null) return const [];
+    final direct = <String>{
+      for (final proxy in group.all)
+        if (isLeafNode(proxy)) proxy.name,
+    };
+    if (direct.isNotEmpty) return direct.toList();
+  }
+  final source = allGroups.isNotEmpty ? allGroups : groups;
+  return [
+    for (final name in collectBatchNodes(source, target))
+      if (!knownGroups.contains(name)) name,
+  ];
+}
+
 Future<void> showBatchSpeedTestPicker(
   BuildContext context, {
   required List<Group> groups,
+  List<Group> allGroups = const [],
 }) async {
   final target = await showBatchOutboundPicker(groups: groups);
   if (target == null || !context.mounted) return;
@@ -58,7 +99,7 @@ Future<void> showBatchSpeedTestPicker(
     );
     return;
   }
-  final nodes = collectBatchNodes(groups, target);
+  final nodes = collectSpeedTestNodes(groups, target, allGroups: allGroups);
   final isGroup = target.scope == OutboundBatchScope.group;
   await showSheet<void>(
     context: context,
@@ -76,10 +117,7 @@ Future<void> showBatchSpeedTestPicker(
 class BatchSpeedTestProgressButton extends ConsumerWidget {
   final VoidCallback onPressed;
 
-  const BatchSpeedTestProgressButton({
-    super.key,
-    required this.onPressed,
-  });
+  const BatchSpeedTestProgressButton({super.key, required this.onPressed});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -158,6 +196,16 @@ class BatchSpeedTestSheet extends ConsumerStatefulWidget {
 }
 
 class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref
+          .read(batchSpeedTestControllerProvider.notifier)
+          .syncDurationFromToolbox(),
+    );
+  }
+
   List<BatchSpeedItem> _initialItems([
     Map<String, BatchSpeedResult>? preloaded,
   ]) {
@@ -188,6 +236,10 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
   Future<void> _start() async {
     final job = ref.read(batchSpeedTestControllerProvider);
     if (job.running || widget.nodes.isEmpty) return;
+    if (ref.read(singleSpeedTestControllerProvider).testing) {
+      globalState.showNotifier(appLocalizations.speedTest);
+      return;
+    }
     if (ref.read(runTimeProvider) == null) {
       globalState.showNotifier(appLocalizations.batchSpeedTestCoreRequired);
       return;
@@ -244,7 +296,7 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
     globalState.showNotifier(appLocalizations.batchSpeedTestSwitched(name));
   }
 
-  Widget _buildControls(
+  Widget _buildDurationSelector(
     BuildContext context,
     BatchSpeedTestState job,
     bool runningAny,
@@ -253,75 +305,31 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
     final controller = ref.read(batchSpeedTestControllerProvider.notifier);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                Text(
-                  appLocalizations.speedTestDuration,
-                  style: context.textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                for (final sec in _batchDurations)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text('${sec}s'),
-                      selected: job.duration == sec,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: runningAny
-                          ? null
-                          : (_) => controller.setOptions(duration: sec),
-                    ),
-                  ),
-              ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Text(
+              appLocalizations.speedTestDuration,
+              style: context.textTheme.labelMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              FilterChip(
-                label: Text(appLocalizations.batchSpeedTestDownloadOnly),
-                selected: job.downloadOnly,
-                visualDensity: VisualDensity.compact,
-                onSelected: runningAny
-                    ? null
-                    : (v) => controller.setOptions(downloadOnly: v),
+            const SizedBox(width: 8),
+            for (final sec in _durations)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text('${sec}s'),
+                  selected: job.duration == sec,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: runningAny
+                      ? null
+                      : (_) => controller.setDuration(sec),
+                ),
               ),
-              FilterChip(
-                label: Text(appLocalizations.batchSpeedTestSkipTimeout),
-                selected: job.skipFailedDelay,
-                visualDensity: VisualDensity.compact,
-                onSelected: runningAny
-                    ? null
-                    : (v) => controller.setOptions(skipFailedDelay: v),
-              ),
-              FilterChip(
-                label: Text(appLocalizations.batchSpeedTestQuickLatency),
-                selected: job.quickLatency,
-                visualDensity: VisualDensity.compact,
-                onSelected: runningAny
-                    ? null
-                    : (v) => controller.setOptions(quickLatency: v),
-              ),
-              FilterChip(
-                label: Text(appLocalizations.batchSpeedTestAutoSort),
-                selected: job.autoSort,
-                visualDensity: VisualDensity.compact,
-                onSelected: runningAny
-                    ? null
-                    : (v) => controller.setOptions(autoSort: v),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -331,6 +339,9 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
     final colorScheme = context.colorScheme;
     final coreRunning = ref.watch(
       runTimeProvider.select((state) => state != null),
+    );
+    final singleTesting = ref.watch(
+      singleSpeedTestControllerProvider.select((state) => state.testing),
     );
     final job = ref.watch(batchSpeedTestControllerProvider);
     final controller = ref.read(batchSpeedTestControllerProvider.notifier);
@@ -349,7 +360,6 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
     final doneCount = targets.where((item) => item.result != null).length;
     final okCount = targets.where((item) => item.result?.ok ?? false).length;
     final usedBytes = matchesJob ? job.usedBytes : 0;
-    final stoppedEarly = matchesJob && job.stoppedEarly;
 
     final sorted = [...items]
       ..sort((a, b) {
@@ -366,20 +376,6 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
     return AdaptiveSheetScaffold(
       type: widget.type,
       title: widget.title,
-      actions: [
-        if (!job.running && okCount > 0)
-          IconButton(
-            tooltip: appLocalizations.batchSpeedTestApplySort,
-            onPressed: () => controller.applyBandwidthSort(notify: true),
-            icon: const AppIcon(Icons.sort_rounded),
-          ),
-        if (!job.running && items.any((item) => item.result != null))
-          IconButton(
-            tooltip: appLocalizations.batchSpeedTestClear,
-            onPressed: controller.clearResults,
-            icon: const AppIcon(Icons.delete_outline_rounded),
-          ),
-      ],
       body: Column(
         children: [
           Padding(
@@ -422,7 +418,10 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
                 FilledButton.tonalIcon(
                   onPressed: runningThis
                       ? controller.stop
-                      : (!runningOther && coreRunning && items.isNotEmpty
+                      : (!runningOther &&
+                                !singleTesting &&
+                                coreRunning &&
+                                items.isNotEmpty
                             ? _start
                             : null),
                   icon: AppIcon(
@@ -442,7 +441,7 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
               ],
             ),
           ),
-          _buildControls(context, job, job.running),
+          _buildDurationSelector(context, job, job.running),
           if (runningOther)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -474,18 +473,6 @@ class _BatchSpeedTestSheetState extends ConsumerState<BatchSpeedTestSheet> {
                 icon: Icons.info_outline_rounded,
                 text: appLocalizations.batchSpeedTestCoreRequired,
                 color: colorScheme.error,
-              ),
-            ),
-          if (stoppedEarly && !runningThis && okCount > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => controller.applyBandwidthSort(notify: true),
-                  icon: const AppIcon(Icons.sort_rounded, size: 18),
-                  label: Text(appLocalizations.batchSpeedTestApplySort),
-                ),
               ),
             ),
           if (runningThis)

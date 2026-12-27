@@ -720,7 +720,10 @@ class SortedGroupProxies extends _$SortedGroupProxies {
     final sortType = ref.watch(
       proxiesStyleSettingProvider.select((state) => state.sortType),
     );
-    if (sortType == ProxiesSortType.none) return _lastSorted = proxies;
+    if (sortType == ProxiesSortType.none ||
+        sortType == ProxiesSortType.bandwidth) {
+      return _lastSorted = proxies;
+    }
     if (sortType == ProxiesSortType.stability) {
       return _sortByStability(groupName, proxies);
     }
@@ -815,7 +818,8 @@ GroupsState sortedGroupsState(Ref ref, String query) {
   final sortType = ref.watch(
     proxiesStyleSettingProvider.select((state) => state.sortType),
   );
-  if (sortType == ProxiesSortType.none) {
+  if (sortType == ProxiesSortType.none ||
+      sortType == ProxiesSortType.bandwidth) {
     return groupsState;
   }
   final unfoldSet = ref.watch(unfoldSetProvider);

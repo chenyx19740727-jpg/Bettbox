@@ -224,7 +224,7 @@ class ProxyCard extends StatelessWidget {
           children: [
             SizedBox(
               height: labelSmallHeight,
-              child: _ProxyBandwidthOrDesc(proxy: proxy),
+              child: _ProxyDesc(proxy: proxy),
             ),
             SizedBox(
               height: labelSmallHeight,
@@ -252,19 +252,15 @@ class ProxyCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.center,
-        spacing: 4,
         children: [
           Flexible(
             flex: 1,
-            child: _ProxyBandwidthText(
-              proxyName: proxy.name,
-              fallback: TooltipText(
-                text: Text(
-                  proxy.type,
-                  style: bodySmallStyle?.copyWith(
-                    overflow: TextOverflow.ellipsis,
-                    color: bodySmallStyle.color?.opacity80,
-                  ),
+            child: TooltipText(
+              text: Text(
+                proxy.type,
+                style: bodySmallStyle?.copyWith(
+                  overflow: TextOverflow.ellipsis,
+                  color: bodySmallStyle.color?.opacity80,
                 ),
               ),
             ),
@@ -392,78 +388,6 @@ class ProxyCard extends StatelessWidget {
           child: card,
         );
       },
-    );
-  }
-}
-
-class _ProxyBandwidthOrDesc extends ConsumerWidget {
-  final Proxy proxy;
-
-  const _ProxyBandwidthOrDesc({required this.proxy});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isBandwidthSort = ref.watch(
-      proxiesStyleSettingProvider.select(
-        (s) => s.sortType == ProxiesSortType.bandwidth,
-      ),
-    );
-    if (isBandwidthSort) {
-      final result = ref.watch(
-        batchSpeedResultsProvider.select((map) => map[proxy.name]),
-      );
-      if (result != null) {
-        return _BandwidthBadge(result: result);
-      }
-    }
-    return _ProxyDesc(proxy: proxy);
-  }
-}
-
-class _ProxyBandwidthText extends ConsumerWidget {
-  final String proxyName;
-  final Widget fallback;
-
-  const _ProxyBandwidthText({
-    required this.proxyName,
-    required this.fallback,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isBandwidthSort = ref.watch(
-      proxiesStyleSettingProvider.select(
-        (s) => s.sortType == ProxiesSortType.bandwidth,
-      ),
-    );
-    if (!isBandwidthSort) return fallback;
-    final result = ref.watch(
-      batchSpeedResultsProvider.select((map) => map[proxyName]),
-    );
-    if (result == null) return fallback;
-    return _BandwidthBadge(result: result);
-  }
-}
-
-class _BandwidthBadge extends StatelessWidget {
-  final BatchSpeedResult result;
-
-  const _BandwidthBadge({required this.result});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final ok = result.ok;
-    return Text(
-      ok ? '↓ ${result.formattedDownload}' : '×',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: context.textTheme.labelSmall?.copyWith(
-        height: 1,
-        fontWeight: FontWeight.w600,
-        color: ok ? colorScheme.primary : colorScheme.error,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
     );
   }
 }

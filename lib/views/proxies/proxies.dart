@@ -157,6 +157,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
                         : () => showBatchSpeedTestPicker(
                             context,
                             groups: ref.read(currentGroupsStateProvider).value,
+                            allGroups: ref.read(groupsProvider),
                           )),
             ),
             PopupMenuItemData(
@@ -253,16 +254,17 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   void _openCurrentGroupBatchSpeedTest() {
     final groups = ref.read(currentGroupsStateProvider).value;
+    final allGroups = ref.read(groupsProvider);
     final currentGroupName = globalState.appController.getCurrentGroupName();
     final group = groups.getGroup(currentGroupName ?? '');
     if (group == null) {
-      showBatchSpeedTestPicker(context, groups: groups);
+      showBatchSpeedTestPicker(context, groups: groups, allGroups: allGroups);
       return;
     }
-    final nodes = collectBatchNodes(groups, (
+    final nodes = collectSpeedTestNodes(groups, (
       scope: OutboundBatchScope.group,
       name: group.name,
-    ));
+    ), allGroups: allGroups);
     showGroupBatchSpeedTest(context, groupName: group.name, nodes: nodes);
   }
 

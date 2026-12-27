@@ -63,6 +63,15 @@ void main() {
     expect(nodes, ['US 1']);
   });
 
+  test('批量测速节点过滤自动选择等子策略组（即使子组被隐藏）', () {
+    final visibleGroups = [_groups.first, _groups.last];
+    final nodes = collectSpeedTestNodes(visibleGroups, (
+      scope: OutboundBatchScope.group,
+      name: 'Select',
+    ), allGroups: _groups);
+    expect(nodes, ['HK 1']);
+  });
+
   testWidgets('批量模式显示全部节点与整组检测入口并返回所选范围', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1.0;

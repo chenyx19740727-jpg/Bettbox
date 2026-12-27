@@ -53,26 +53,6 @@ class _ProfilesViewState extends ConsumerState<ProfilesView>
     duration: const Duration(milliseconds: 320),
     value: 1,
   );
-  late final AnimationController _flashController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  );
-  static final _flashCurve = TweenSequence<double>([
-    TweenSequenceItem(
-      tween: Tween(
-        begin: 0.0,
-        end: 1.0,
-      ).chain(CurveTween(curve: Curves.easeOut)),
-      weight: 25,
-    ),
-    TweenSequenceItem(
-      tween: Tween(
-        begin: 1.0,
-        end: 0.0,
-      ).chain(CurveTween(curve: Curves.easeIn)),
-      weight: 75,
-    ),
-  ]);
   static const _searchLimit = 12;
 
   String? _expandingId;
@@ -179,7 +159,6 @@ class _ProfilesViewState extends ConsumerState<ProfilesView>
   @override
   void dispose() {
     _expandController.dispose();
-    _flashController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -321,26 +300,6 @@ class _ProfilesViewState extends ConsumerState<ProfilesView>
     }
   }
 
-  Widget _buildSwitchAction() {
-    final color = context.colorScheme.secondaryContainer;
-    return AnimatedBuilder(
-      animation: _flashController,
-      builder: (_, child) => IconButton(
-        onPressed: () => ref.read(profilesSlideProvider.notifier).toggle(),
-        tooltip: _showNodes ? appLocalizations.profiles : appLocalizations.node,
-        style: IconButton.styleFrom(
-          backgroundColor: color.withValues(
-            alpha: _flashCurve.evaluate(_flashController),
-          ),
-        ),
-        icon: child!,
-      ),
-      child: AppIcon(
-        _showNodes ? Icons.description_outlined : Icons.hive_outlined,
-      ),
-    );
-  }
-
   void _handleSort() {
     final profiles = globalState.config.profiles;
     showSheet(
@@ -417,51 +376,29 @@ class _ProfilesViewState extends ConsumerState<ProfilesView>
           },
         ),
       ),
-      _buildSwitchAction(),
-      if (_showNodes)
-        CommonPopupBox(
-          popup: CommonPopupMenu(
-            items: [
-              PopupMenuItemData(
-                icon: Icons.sort,
-                label: appLocalizations.sort,
-                onPressed: _handleSortNodes,
-              ),
-              PopupMenuItemData(
-                icon: Icons.edit_outlined,
-                label: appLocalizations.edit,
-                onPressed: _handleStartSelect,
-              ),
-            ],
-          ),
-          targetBuilder: (open) => IconButton(
-            onPressed: open,
-            tooltip: appLocalizations.more,
-            icon: const AppIcon(Icons.more_vert),
-          ),
-        )
-      else
-        CommonPopupBox(
-          popup: CommonPopupMenu(
-            items: [
-              PopupMenuItemData(
-                icon: Icons.sync,
-                label: appLocalizations.syncAll,
-                onPressed: _updateProfiles,
-              ),
-              PopupMenuItemData(
-                icon: Icons.sort,
-                label: appLocalizations.sort,
-                onPressed: _handleSort,
-              ),
-            ],
-          ),
-          targetBuilder: (open) => IconButton(
-            onPressed: open,
-            tooltip: appLocalizations.more,
-            icon: const AppIcon(Icons.more_vert),
-          ),
+      if (_showNodes) ...[
+        IconButton(
+          onPressed: _handleSortNodes,
+          tooltip: appLocalizations.sort,
+          icon: const AppIcon(Icons.sort),
         ),
+        IconButton(
+          onPressed: _handleStartSelect,
+          tooltip: appLocalizations.edit,
+          icon: const AppIcon(Icons.edit_outlined),
+        ),
+      ] else ...[
+        IconButton(
+          onPressed: _updateProfiles,
+          tooltip: appLocalizations.syncAll,
+          icon: const AppIcon(Icons.sync),
+        ),
+        IconButton(
+          onPressed: _handleSort,
+          tooltip: appLocalizations.sort,
+          icon: const AppIcon(Icons.sort),
+        ),
+      ],
     ];
   }
 
@@ -523,8 +460,6 @@ class _ProfilesViewState extends ConsumerState<ProfilesView>
       if (prev?.showNodes == next.showNodes) return;
       if (_selectedNodes != null) setState(() => _selectedNodes = null);
       _handleSearch('');
-      if (!next.animate) return;
-      _flashController.forward(from: 0);
     });
     ref.listen(
       profilesProvider.select((profiles) => profiles.length > _searchLimit),

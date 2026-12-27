@@ -719,10 +719,12 @@ class _GroupHeader extends ConsumerWidget {
   void _batchSpeedTest(BuildContext context) {
     final currentGroups = globalState.appController.getCurrentGroups();
     final targetGroup = currentGroups.getGroup(group.name) ?? group;
-    final nodes = collectBatchNodes(currentGroups, (
+    final container = ProviderScope.containerOf(context, listen: false);
+    final allGroups = container.read(groupsProvider);
+    final nodes = collectSpeedTestNodes(currentGroups, (
       scope: OutboundBatchScope.group,
       name: targetGroup.name,
-    ));
+    ), allGroups: allGroups);
     showGroupBatchSpeedTest(context, groupName: targetGroup.name, nodes: nodes);
   }
 }

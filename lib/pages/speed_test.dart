@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -200,21 +198,17 @@ class SpeedTestPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
 }
 
 class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
-    with AppMessageListener, TickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _intro;
   late final Animation<double> _introSweep;
   late final AnimationController _spinner;
   late final VoidCallback _cancelIntro;
   SpeedTestSettings _settings = const SpeedTestSettings();
   late String _proxy = widget.initialProxy;
-  SpeedTestState? _state;
   SpeedTestState? _probe;
   bool _probing = false;
   int _probeSerial = 0;
-  bool _testing = false;
   List<SpeedTestRecord> _records = [];
-  List<(double, double)> _downloadPoints = const [];
-  List<(double, double)> _uploadPoints = const [];
 
   @override
   void initState() {
@@ -244,20 +238,22 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
-    clashMessage.addListener(this);
     _intro.addStatusListener((_) {
       if (mounted) setState(() {});
     });
     _cancelIntro = whenRouteEntered(context, () {
-      if (!_testing) _intro.forward();
+      if (!ref.read(singleSpeedTestControllerProvider).testing) {
+        _intro.forward();
+      }
     });
     _load();
   }
 
   @override
   void dispose() {
-    clashMessage.removeListener(this);
-    if (_testing || _probing) {
+    final singleTesting = ref.read(singleSpeedTestControllerProvider).testing;
+    final batchRunning = ref.read(batchSpeedTestControllerProvider).running;
+    if (_probing && !singleTesting && !batchRunning) {
       clashCore.cancelSpeedTest();
     }
     _cancelIntro();
@@ -271,11 +267,25 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
   Future<void> _load() async {
     final data = await speedTestStore.load();
     if (!mounted) return;
+    final session = ref.read(singleSpeedTestControllerProvider);
     setState(() {
       _settings = data.settings.normalized;
       _records = data.records;
+      if (session.testing && _proxy.isEmpty) {
+        _proxy = session.proxy;
+      }
     });
+    if (session.testing) {
+      _syncSpinner(session.state);
+      return;
+    }
     unawaited(_runProbe());
+  }
+
+  Future<void> _reloadRecords() async {
+    final data = await speedTestStore.load();
+    if (!mounted) return;
+    setState(() => _records = data.records);
   }
 
   List<Group> _groups() => ref.read(currentGroupsStateProvider).value;
@@ -295,84 +305,11 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
     return isStart ? _effectiveProxy(_groups()) : '';
   }
 
-  Future<String?> _resolveSystemDnsFallback() async {
-    try {
-      final addresses = await InternetAddress.lookup('mensura.cdn-apple.com')
-          .timeout(const Duration(seconds: 3));
-      for (final addr in addresses) {
-        if (utils.classifyIp(addr.address) == IpCategory.public) {
-          return addr.address;
-        }
-      }
-    } catch (_) {}
-    try {
-      final response = await request
-          .getTextResponseForUrl(
-            'https://223.5.5.5/resolve?name=mensura.cdn-apple.com&type=A',
-          )
-          .timeout(const Duration(seconds: 5));
-      final body = response.data;
-      final json = body is Map
-          ? body as Map<String, dynamic>
-          : (body is String ? jsonDecode(body) as Map<String, dynamic> : null);
-      final answers = json?['Answer'];
-      if (answers is List) {
-        for (final item in answers) {
-          final data = item is Map ? item['data']?.toString() ?? '' : '';
-          if (utils.classifyIp(data) == IpCategory.public) {
-            return data;
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  Future<SpeedTestState?> _refineAppleServer(SpeedTestState? state) async {
-    if (state == null || state.provider != SpeedTestProvider.apple) {
-      return state;
-    }
-    final server = state.server;
-    if (server == null) return state;
-    final proxy = _requestProxy();
-    if (!_settings.useSystemDns && proxy.isNotEmpty && proxy != 'DIRECT') {
-      return state;
-    }
-
-    var ip = server.ip;
-    if ((ip.isEmpty || utils.classifyIp(ip) != IpCategory.public) &&
-        _settings.useSystemDns) {
-      final resolved = await _resolveSystemDnsFallback();
-      if (resolved != null && resolved.isNotEmpty) {
-        ip = resolved;
-      }
-    }
-    if (ip.isEmpty || utils.classifyIp(ip) != IpCategory.public) {
-      return state;
-    }
-
-    final res = await request.queryIpDetail(ip);
-    final ipInfo = res.data;
-    if (ipInfo == null) {
-      return state;
-    }
-
-    final country = ipInfo.countryCode;
-    final city = ipInfo.city?.isNotEmpty == true
-        ? ipInfo.city!
-        : (ipInfo.province ?? '');
-    return state.copyWith(
-      server: server.copyWith(
-        ip: ip,
-        country: country.isNotEmpty ? country : server.country,
-        city: city.isNotEmpty ? city : server.city,
-        colo: country == 'CN' ? '' : server.colo,
-      ),
-    );
-  }
-
   Future<void> _runProbe() async {
-    if (_testing || ref.read(batchSpeedTestControllerProvider).running) return;
+    if (ref.read(singleSpeedTestControllerProvider).testing ||
+        ref.read(batchSpeedTestControllerProvider).running) {
+      return;
+    }
     final serial = ++_probeSerial;
     setState(() {
       _probing = true;
@@ -385,7 +322,11 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
         proxy: _requestProxy(),
       );
       if (!mounted || serial != _probeSerial) return;
-      refined = await _refineAppleServer(result);
+      refined = await refineAppleSpeedTestServer(
+        state: result,
+        settings: _settings,
+        proxy: _requestProxy(),
+      );
     } catch (_) {
       refined = SpeedTestState(
         provider: _settings.provider,
@@ -397,28 +338,6 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
       _probing = false;
       _probe = refined;
     });
-  }
-
-  @override
-  void onSpeedTest(SpeedTestState state) {
-    if (!_testing || !mounted) return;
-    setState(() {
-      _state = state.copyWith(
-        exitInfo: _probe?.exitInfo,
-        server: _probe?.server ?? state.server,
-      );
-      final point = (state.progress, state.speed);
-      if (state.phase == SpeedTestPhase.download) {
-        if (_downloadPoints.isEmpty || _downloadPoints.last != point) {
-          _downloadPoints = [..._downloadPoints, point];
-        }
-      } else if (state.phase == SpeedTestPhase.upload) {
-        if (_uploadPoints.isEmpty || _uploadPoints.last != point) {
-          _uploadPoints = [..._uploadPoints, point];
-        }
-      }
-    });
-    _syncSpinner(state);
   }
 
   void _syncSpinner(SpeedTestState? state) {
@@ -441,14 +360,16 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
         settings.server != _settings.server;
     setState(() {
       _settings = settings;
-      _state = null;
     });
+    ref.read(singleSpeedTestControllerProvider.notifier).clearDisplay();
     speedTestStore.saveSettings(settings);
     if (reprobe) _runProbe();
   }
 
   Future<void> _start() async {
-    if (_testing || _introRunning) return;
+    if (ref.read(singleSpeedTestControllerProvider).testing || _introRunning) {
+      return;
+    }
     final batchJob = ref.read(batchSpeedTestControllerProvider);
     if (batchJob.running) {
       globalState.showNotifier(
@@ -470,57 +391,22 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
     final isStart = ref.read(runTimeProvider) != null;
     final proxy = _requestProxy();
     final settings = _settings;
-    final exitInfo = _probe?.exitInfo;
-    final initial = SpeedTestState(
-      provider: settings.provider,
-      direct: !isStart,
-      outbound: _probe?.outbound,
-      server: _probe?.server,
-      exitInfo: exitInfo,
-    );
     _probeSerial++;
-    setState(() {
-      _testing = true;
-      _probing = false;
-      _state = initial;
-      _downloadPoints = const [];
-      _uploadPoints = const [];
-    });
-    _syncSpinner(initial);
-    final result = await clashCore.startSpeedTest(
-      settings: settings,
-      proxy: proxy,
+    setState(() => _probing = false);
+    unawaited(
+      ref
+          .read(singleSpeedTestControllerProvider.notifier)
+          .start(
+            settings: settings,
+            proxy: proxy,
+            isStart: isStart,
+            probe: _probe,
+          ),
     );
-    if (!mounted) return;
-    final finalState = (result ?? (_state ?? initial)).copyWith(
-      error: result == null ? 'unavailable' : result.error,
-      exitInfo: exitInfo,
-      server: _probe?.server ?? result?.server,
-    );
-    final refined = await _refineAppleServer(finalState) ?? finalState;
-    if (!mounted) return;
-    setState(() {
-      _testing = false;
-      _state = refined;
-      _probe = refined;
-    });
-    _syncSpinner(refined);
-    if (refined.phase != SpeedTestPhase.done || refined.error.isNotEmpty) {
-      return;
-    }
-    final data = await speedTestStore.addRecord(
-      SpeedTestRecord(
-        time: DateTime.now().millisecondsSinceEpoch,
-        proxy: proxy,
-        result: refined,
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _records = data.records);
   }
 
   Future<void> _selectOutbound() async {
-    if (_testing) return;
+    if (ref.read(singleSpeedTestControllerProvider).testing) return;
     final groups = _groups();
     final result = await globalState.showAdaptiveSheet<String>(
       child: _OutboundPicker(selected: _effectiveProxy(groups), groups: groups),
@@ -528,13 +414,13 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
     if (result == null || !mounted || result == _proxy) return;
     setState(() {
       _proxy = result;
-      _state = null;
     });
+    ref.read(singleSpeedTestControllerProvider.notifier).clearDisplay();
     unawaited(_runProbe());
   }
 
   Future<void> _openSettings() async {
-    if (_testing) return;
+    if (ref.read(singleSpeedTestControllerProvider).testing) return;
     final result = await globalState.showCommonDialog<SpeedTestSettings>(
       child: _SettingsDialog(settings: _settings, proxy: _requestProxy()),
     );
@@ -568,11 +454,29 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
     final groups = ref.watch(
       currentGroupsStateProvider.select((state) => state.value),
     );
+    final session = ref.watch(singleSpeedTestControllerProvider);
+    final testing = session.testing;
+    final showSession = testing || session.proxy == _requestProxy();
+    final state = showSession ? session.state : null;
+    final downloadPoints = showSession
+        ? session.downloadPoints
+        : const <(double, double)>[];
+    final uploadPoints = showSession
+        ? session.uploadPoints
+        : const <(double, double)>[];
+    ref.listen(singleSpeedTestControllerProvider, (prev, next) {
+      _syncSpinner(next.state);
+      if (prev != null && prev.completedSerial != next.completedSerial) {
+        unawaited(_reloadRecords());
+        if (mounted && next.state != null && next.state!.error.isEmpty) {
+          setState(() => _probe = next.state);
+        }
+      }
+    });
     ref.listen(runTimeProvider.select((state) => state != null), (_, _) {
-      if (!_testing) _runProbe();
+      if (!ref.read(singleSpeedTestControllerProvider).testing) _runProbe();
     });
     final proxy = _effectiveProxy(groups);
-    final state = _state;
     final error = (state ?? _probe)?.error ?? '';
     final showError = error.isNotEmpty && error != 'cancelled';
     final current = state?.error == 'cancelled' ? null : state;
@@ -583,16 +487,16 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
       state: current ?? _probe,
       provider: _settings.provider,
       probing: _probing,
-      enabled: !_testing && isStart,
+      enabled: !testing && isStart,
       isError: showError,
       onTap: _selectOutbound,
       onShowExitInfo: _exitInfoAction(current ?? _probe),
     );
-    final chart = _downloadPoints.isEmpty && _uploadPoints.isEmpty
+    final chart = downloadPoints.isEmpty && uploadPoints.isEmpty
         ? null
         : _ChartCard(
-            download: _downloadPoints,
-            upload: _uploadPoints,
+            download: downloadPoints,
+            upload: uploadPoints,
             state: current,
           );
     final credit = Padding(
@@ -607,9 +511,9 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
     final actions = <Widget>[
       _ProviderSelector(
         value: _settings.provider,
-        enabled: !_testing,
+        enabled: !testing,
         onChanged: (provider) {
-          if (_testing) return;
+          if (testing) return;
           _updateSettings(_settings.copyWith(provider: provider));
         },
       ),
@@ -625,9 +529,13 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
       else
         IconButton(
           tooltip: appLocalizations.batchSpeedTest,
-          onPressed: _testing || !isStart
+          onPressed: testing || !isStart
               ? null
-              : () => showBatchSpeedTestPicker(context, groups: groups),
+              : () => showBatchSpeedTestPicker(
+                  context,
+                  groups: groups,
+                  allGroups: ref.read(groupsProvider),
+                ),
           icon: const AppIcon(Icons.playlist_play_rounded),
         ),
       IconButton(
@@ -637,7 +545,7 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
       ),
       IconButton(
         tooltip: appLocalizations.speedTestSettings,
-        onPressed: _testing ? null : _openSettings,
+        onPressed: testing ? null : _openSettings,
         icon: const AppIcon(Icons.settings_outlined),
       ),
     ];
@@ -661,11 +569,11 @@ class _SpeedTestPageState extends ConsumerState<SpeedTestPage>
           spinner: _spinner,
           introRunning: _introRunning,
           probing: _probing,
-          testing: _testing,
+          testing: testing,
           scale: scale,
           onStart: _start,
-          onStop: clashCore.cancelSpeedTest,
-          onMultiThreadChanged: _testing || _introRunning
+          onStop: ref.read(singleSpeedTestControllerProvider.notifier).stop,
+          onMultiThreadChanged: testing || _introRunning
               ? null
               : (value) {
                   _updateSettings(_settings.copyWith(multiThread: value));

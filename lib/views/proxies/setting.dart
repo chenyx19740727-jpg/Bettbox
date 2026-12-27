@@ -109,17 +109,21 @@ class ProxiesSetting extends StatelessWidget {
                   (state) => (state.sortType, state.delayStability),
                 ),
               );
+              final effectiveSortType = sortType == ProxiesSortType.bandwidth
+                  ? ProxiesSortType.none
+                  : sortType;
               return Wrap(
                 spacing: 16,
                 children: [
                   for (final item in ProxiesSortType.values)
-                    if (item != ProxiesSortType.stability || delayStability)
+                    if (item != ProxiesSortType.bandwidth &&
+                        (item != ProxiesSortType.stability || delayStability))
                       SettingInfoCard(
                         Info(
                           label: _getStringProxiesSortType(item),
                           iconData: _getIconWithProxiesSortType(item),
                         ),
-                        isSelected: sortType == item,
+                        isSelected: effectiveSortType == item,
                         onPressed: () {
                           ref
                               .read(proxiesStyleSettingProvider.notifier)
